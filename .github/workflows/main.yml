@@ -1,0 +1,29 @@
+name: Capstone CI
+on: [push, pull_request]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Django dependencies
+        run: pip install -r server/requirements.txt
+      - name: Django system check and migrations
+        working-directory: server
+        run: |
+          python manage.py check
+          python manage.py makemigrations djangoapp
+          python manage.py migrate
+          python manage.py test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Validate Express source
+        run: node --check server/database/app.js
+      - name: Build React frontend
+        working-directory: server/frontend
+        run: |
+          npm install
+          npm run build
