@@ -23,7 +23,7 @@ async function seed() {
   if (!(await Reviews.countDocuments())) await Reviews.insertMany(reviews_data.reviews);
   if (!(await Dealerships.countDocuments())) await Dealerships.insertMany(dealerships_data.dealerships);
 }
-seed().catch(console.error);
+
 
 // Express route to home
 app.get('/', async (req, res) => {
@@ -93,6 +93,6 @@ app.post('/insert_review', express.raw({ type: '*/*' }), async (req, res) => {
 });
 
 // Start the Express server
-app.listen(port, () => {
+seed().then(() => app.listen(port, '0.0.0.0', () => {
   console.log(`Server is running on http://localhost:${port}`);
-});
+})).catch(error => { console.error(error); process.exit(1); });
