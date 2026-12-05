@@ -1,29 +1,76 @@
 name: Capstone CI
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DEMO_USER: root
+      DEMO_PASSWORD: CapstoneDemo2026!
+      BASE: http://127.0.0.1:8000
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install Django dependencies
-        run: pip install -r server/requirements.txt
-      - name: Django system check and migrations
-        working-directory: server
-        run: |
-          python manage.py check
-          python manage.py makemigrations djangoapp
-          python manage.py migrate
-          python manage.py test
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Install Django and sentiment dependencies
+        run: |
+          pip install -r server/requirements.txt -r server/djangoapp/microservices/requirements.txt playwright
+          python -m nltk.downloader vader_lexicon
       - name: Validate Express source
         run: node --check server/database/app.js
       - name: Build React frontend
         working-directory: server/frontend
         run: |
           npm install
+          sed -i 's/color-adjust:/print-color-adjust:/g; s/-webkit-print-print-color-adjust:/-webkit-print-color-adjust:/g; s/print-print-color-adjust:/print-color-adjust:/g' src/components/assets/bootstrap.min.css
           npm run build
+      - name: Django system check, migrations and seed
+        working-directory: server
+        env:
+          DJANGO_SUPERUSER_PASSWORD: CapstoneDemo2026!
+        run: |
+          python manage.py check
+          python manage.py makemigrations djangoapp
+          python manage.py migrate
+          python manage.py shell -c "from djangoapp.populate import initiate; initiate()"
+          python manage.py createsuperuser --noinput --username root --email root@example.com
+          python manage.py collectstatic --noinput
+          python manage.py test
+      - name: Start MongoDB and Express
+        working-directory: server/database
+        run: |
+          docker build -t nodeapp .
+          docker compose up -d
+          for i in {1..60}; do
+            if curl -fsS http://127.0.0.1:3030/fetchDealers | python -c 'import json,sys; assert len(json.load(sys.stdin)) > 0'; then exit 0; fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+      - name: Start Django and Flask
+        run: |
+          mkdir -p evidence
+          (cd server/djangoapp/microservices && python -m flask run --host=127.0.0.1 --port=5050) > evidence/sentiment_server.log 2>&1 &
+          (cd server && python -u manage.py runserver 0.0.0.0:8000 --noreload) > evidence/django_server 2>&1 &
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:5050/analyze/Fantastic%20services && curl -fsS "$BASE/djangoapp/get_cars"; then exit 0; fi
+            sleep 2
+          done
+          cat evidence/django_server evidence/sentiment_server.log
+          exit 1
+      - name: Execute real cURL requests
+        run: bash collect_evidence.sh
+      - name: Install browser for screenshots
+        run: python -m playwright install --with-deps chromium
+      - name: Capture real local browser evidence
+        run: xvfb-run -a -s "-screen 0 1440x1000x24" python scripts/capture_browser.py
+      - name: Upload evidence from actual execution
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capstone-evidence
+          path: evidence/
