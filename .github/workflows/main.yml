@@ -8,6 +8,10 @@ jobs:
       DEMO_USER: root
       DEMO_PASSWORD: CapstoneDemo2026!
       BASE: http://127.0.0.1:8000
+      backend_url: http://127.0.0.1:3030
+      sentiment_analyzer_url: http://127.0.0.1:5050
+      NO_PROXY: localhost,127.0.0.1
+      no_proxy: localhost,127.0.0.1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -46,7 +50,7 @@ jobs:
           docker build -t nodeapp .
           docker compose up -d
           for i in {1..60}; do
-            if curl -fsS http://127.0.0.1:3030/fetchDealers | python -c 'import json,sys; assert len(json.load(sys.stdin)) > 0'; then exit 0; fi
+            if curl -fsS http://127.0.0.1:3030/fetchDealers | python -c 'import json,sys; assert len(json.load(sys.stdin)) > 0' && curl -fsS http://127.0.0.1:3030/fetchReviews/dealer/15 | python -c 'import json,sys; assert len(json.load(sys.stdin)) > 0'; then exit 0; fi
             sleep 2
           done
           docker compose logs
@@ -63,11 +67,27 @@ jobs:
           cat evidence/django_server evidence/sentiment_server.log
           exit 1
       - name: Execute real cURL requests
+        id: curl_evidence
+        continue-on-error: true
         run: bash collect_evidence.sh
       - name: Install browser for screenshots
         run: python -m playwright install --with-deps chromium
       - name: Capture real local browser evidence
-        run: xvfb-run -a -s "-screen 0 1440x1000x24" python scripts/capture_browser.py
+        id: browser_evidence
+        continue-on-error: true
+        run: |
+          sudo apt-get update && sudo apt-get install -y openbox xvfb
+          xvfb-run -a -s "-screen 0 1440x1000x24" bash -c 'openbox >/tmp/openbox.log 2>&1 & python scripts/capture_browser.py'
+      - name: Collect backend diagnostics
+        if: always()
+        run: |
+          mkdir -p evidence
+          docker compose -f server/database/docker-compose.yml logs > evidence/backend.log 2>&1 || true
+      - name: Check evidence outcome
+        if: always()
+        run: |
+          test "${{ steps.curl_evidence.outcome }}" = success
+          test "${{ steps.browser_evidence.outcome }}" = success
       - name: Upload evidence from actual execution
         if: always()
         uses: actions/upload-artifact@v4
