@@ -50,8 +50,10 @@ with sync_playwright() as pw:
     page.get_by_label("Car make and model").select_option(index=1)
     capture(page, "dealership_review_submission")
     page.get_by_role("button", name="Submit Review").click()
-    review = page.get_by_text("Fantastic services. Friendly staff and a smooth purchase experience.", exact=True)
+    expect(page).to_have_url(BASE + "/dealer/15", timeout=30000)
+    page.reload(wait_until="networkidle")
+    review = page.locator("article.card").filter(has_text="Fantastic services. Friendly staff and a smooth purchase experience.").last
     expect(review).to_be_visible(timeout=30000)
-    review.scroll_into_view_if_needed()
+    review.evaluate("(el) => el.scrollIntoView({block: 'center', behavior: 'instant'})")
     capture(page, "added_review")
     browser.close()
