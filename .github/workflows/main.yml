@@ -116,8 +116,26 @@ jobs:
           echo "::add-mask::$secret"
           echo "DJANGO_SECRET_KEY=$secret" >> "$GITHUB_ENV"
           echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
-      - name: Deploy Django, Express, MongoDB and sentiment analyzer
-        run: docker compose up -d --build
+      - name: Build deployment images
+        run: docker compose build web api sentiment
+      - name: Create an isolated Kubernetes cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: bestcars
+      - name: Deploy Django, Express, MongoDB and sentiment analyzer to Kubernetes
+        run: |
+          for service in web api sentiment; do
+            kind load docker-image --name bestcars "$IMAGE_PREFIX/$service:$IMAGE_TAG"
+          done
+          bash scripts/deploy_lab.sh > /tmp/bestcars-deploy.log 2>&1 &
+          forward_pid=$!
+          for i in {1..100}; do
+            if curl -fsS http://127.0.0.1:8000/djangoapp/get_cars > /dev/null; then exit 0; fi
+            if ! kill -0 "$forward_pid" 2>/dev/null; then break; fi
+            sleep 3
+          done
+          cat /tmp/bestcars-deploy.log
+          exit 1
       - name: Verify deployed pages, static assets and APIs
         run: |
           curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/ -o /tmp/home.html
@@ -133,4 +151,7 @@ jobs:
           docker compose push web api sentiment
       - name: Show service logs on failure
         if: failure()
-        run: docker compose logs
+        run: |
+          cat /tmp/bestcars-deploy.log 2>/dev/null || true
+          kubectl get pods,pvc || true
+          kubectl logs deployment/bestcars --all-containers --tail=80 || true
