@@ -1,6 +1,7 @@
 """Capture the real desktop and browser chrome while exercising the capstone."""
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 from urllib.request import urlopen
@@ -23,7 +24,7 @@ def capture(name):
 def capture_server():
     # Use a second real development server so its startup is visible in the terminal.
     cmd = ["xterm", "-title", "Django development server", "-fa", "Monospace",
-           "-fs", "16", "-geometry", "100x24+20+30", "-e", "python", "-u",
+           "-fs", "16", "-geometry", "100x24+20+30", "-e", sys.executable, "-u",
            "manage.py", "runserver", "127.0.0.1:8001", "--noreload"]
     with subprocess.Popen(cmd, cwd="server") as terminal:
         try:
