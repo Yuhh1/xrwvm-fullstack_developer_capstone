@@ -48,14 +48,14 @@ def capture_json(page, path, name, check):
     capture(name)
 
 
-def capture_lab(page):
-    for path, title, name in [("/about", "About Us", "about_us"),
-                              ("/contact", "Contact Us", "contact_us"),
-                              ("/register", "Sign-up", "sign-up")]:
+def static_pages(page):
+    for path, title, name in [("/about", "About Us", "about_us"), ("/contact", "Contact Us", "contact_us")]:
         page.goto(BASE + path)
         expect(page.get_by_role("heading", name=title, exact=True)).to_be_visible()
         capture(name)
 
+
+def express_endpoints(page):
     capture_json(page, "/fetchReviews/dealer/15", "dealer_review",
                  lambda rows: rows and all(row["dealership"] == 15 for row in rows))
     capture_json(page, "/fetchDealers", "dealerships", lambda rows: len(rows) > 1)
@@ -63,6 +63,7 @@ def capture_lab(page):
     capture_json(page, "/fetchDealers/Kansas", "kansasDealers",
                  lambda rows: rows and all(row["state"] == "Kansas" for row in rows))
 
+def admin_pages(page):
     page.goto(BASE + "/admin/")
     page.locator("#id_username").fill(USER)
     page.locator("#id_password").fill(os.environ["DEMO_PASSWORD"])
@@ -76,21 +77,42 @@ def capture_lab(page):
     page.get_by_role("button", name="Log out").click()
     expect(page.get_by_role("link", name="Log in again")).to_be_visible()
     capture("admin_logout")
-    page.goto(BASE + "/dealers")
-    expect(page.locator("tbody tr").first).to_be_visible()
-    capture("get_dealers")
 
+
+def login(page):
     page.goto(BASE + "/login")
     page.get_by_label("Username").fill(USER)
     page.get_by_label("Password").fill(os.environ["DEMO_PASSWORD"])
     page.get_by_role("button", name="Login", exact=True).click()
     expect(page.get_by_role("link", name="Post Review").first).to_be_visible()
-    capture("get_dealers_loggedin")
+
+
+def user_pages(page):
+    page.goto(BASE + "/register")
+    expect(page.get_by_role("heading", name="Sign-up")).to_be_visible()
+    capture("sign-up")
+    login(page)
     page.get_by_role("link", name="Best Cars Dealership").click()
     expect(page.get_by_role("heading", name="Welcome to Best Cars Dealership")).to_be_visible()
     expect(page.locator("nav")).to_contain_text(USER)
     capture("login")
-    page.get_by_role("link", name="View Dealerships").click()
+    page.goto(BASE + "/")
+    def logout_alert(dialog):
+        assert USER in dialog.message, dialog.message
+        capture("logout")
+        dialog.accept()
+    page.once("dialog", logout_alert)
+    page.get_by_role("button", name="Logout").click()
+    expect(page.get_by_role("link", name="Login", exact=True)).to_be_visible()
+
+
+def dynamic_pages(page):
+    page.goto(BASE + "/dealers")
+    expect(page.locator("tbody tr").first).to_be_visible()
+    capture("get_dealers")
+
+    login(page)
+    capture("get_dealers_loggedin")
     page.locator("select").select_option("Kansas")
     expect(page).to_have_url(BASE + "/dealers/Kansas")
     expect(page.locator("tbody tr td:nth-child(5)").first).to_have_text("Kansas")
@@ -110,21 +132,21 @@ def capture_lab(page):
     expect(review).to_contain_text("Toyota Camry")
     review.evaluate("(el) => el.scrollIntoView({block:'center',behavior:'instant'})")
     capture("added_review")
-    page.goto(BASE + "/")
-    def logout_alert(dialog):
-        assert USER in dialog.message, dialog.message
-        capture("logout")
-        dialog.accept()
-    page.once("dialog", logout_alert)
-    page.get_by_role("button", name="Logout").click()
-    expect(page.get_by_role("link", name="Login", exact=True)).to_be_visible()
 
 
 if __name__ == "__main__":
-    capture_server()
+    groups = {"static": static_pages, "users": user_pages, "api": express_endpoints,
+              "admin": admin_pages, "dynamic": dynamic_pages}
+    selected = os.getenv("CAPTURE_GROUPS", ",".join(groups)).split(",")
+    if "static" in selected:
+        capture_server()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=False, args=["--start-maximized", "--disable-dev-shm-usage"])
-        page = browser.new_context(no_viewport=True).new_page()
-        page.set_default_timeout(30000)
-        capture_lab(page)
+        browser = pw.chromium.launch(headless=False, args=["--window-size=1440,1000",
+                                     "--window-position=0,0", "--disable-dev-shm-usage"])
+        for name in selected:
+            context = browser.new_context(no_viewport=True)
+            page = context.new_page()
+            page.set_default_timeout(60000)
+            groups[name](page)
+            context.close()
         browser.close()
