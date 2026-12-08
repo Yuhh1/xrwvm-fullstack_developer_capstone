@@ -98,14 +98,13 @@ jobs:
           name: capstone-evidence
           path: evidence/
   deliver:
-    name: Deploy and test containers, then publish images
+    name: Deploy to Kubernetes and deliver tested images
     needs: validate
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
-      packages: write
     env:
       IMAGE_TAG: ${{ github.sha }}
     steps:
@@ -115,7 +114,7 @@ jobs:
           secret=$(openssl rand -hex 32)
           echo "::add-mask::$secret"
           echo "DJANGO_SECRET_KEY=$secret" >> "$GITHUB_ENV"
-          echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          echo "IMAGE_PREFIX=bestcars" >> "$GITHUB_ENV"
       - name: Build deployment images
         run: docker compose build web api sentiment
       - name: Create an isolated Kubernetes cluster
@@ -143,12 +142,16 @@ jobs:
           curl -fsS http://127.0.0.1:8000/static/car_dealership.jpg -o /tmp/showroom.jpg
           curl -fsS http://127.0.0.1:8000/djangoapp/get_dealers/Kansas | jq -e '.dealers | length > 0 and all(.state == "Kansas")'
           curl -fsS http://127.0.0.1:8000/djangoapp/analyze/Fantastic | jq -e '.sentiment == "positive"'
-      - name: Publish tested images to GitHub Container Registry
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Export tested container images
         run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker compose push web api sentiment
+          docker save "$IMAGE_PREFIX/web:$IMAGE_TAG" "$IMAGE_PREFIX/api:$IMAGE_TAG" "$IMAGE_PREFIX/sentiment:$IMAGE_TAG" | zstd -T0 -3 -o bestcars-images.tar.zst
+      - name: Deliver versioned container images
+        uses: actions/upload-artifact@v4
+        with:
+          name: bestcars-images-${{ github.sha }}
+          path: bestcars-images.tar.zst
+          compression-level: 0
+          retention-days: 3
       - name: Show service logs on failure
         if: failure()
         run: |

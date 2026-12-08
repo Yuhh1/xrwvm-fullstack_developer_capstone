@@ -6,9 +6,22 @@ kubectl get deployment bestcars --ignore-not-found >/dev/null
 if [[ -z "$(kubectl get secret bestcars-django --ignore-not-found -o name)" ]]; then
   openssl rand -hex 32 | tr -d '\n' | kubectl create secret generic bestcars-django --from-file=key=/dev/stdin
 fi
-prefix=${IMAGE_PREFIX:-ghcr.io/yuhh1/xrwvm-fullstack_developer_capstone}
-tag=${IMAGE_TAG:-$(git rev-parse HEAD)}
-sed -e "s|WEB_IMAGE|$prefix/web:$tag|" -e "s|API_IMAGE|$prefix/api:$tag|" \
+export IMAGE_TAG=${IMAGE_TAG:-$(git rev-parse HEAD)}
+if [[ -z "${IMAGE_PREFIX:-}" ]]; then
+  : "${SN_ICR_NAMESPACE:?Set IMAGE_PREFIX to a registry containing the capstone images}"
+  export IMAGE_PREFIX="us.icr.io/$SN_ICR_NAMESPACE"
+  # Compose reads the secret variable even when only building images.
+  export DJANGO_SECRET_KEY="${DJANGO_SECRET_KEY:-$(openssl rand -hex 32)}"
+  docker compose build web api sentiment
+  docker compose push web api sentiment
+fi
+prefix=$IMAGE_PREFIX
+tag=$IMAGE_TAG
+storage_patch=()
+if [[ -n "${SN_ICR_NAMESPACE:-}" ]]; then
+  storage_patch=(-e '/^  accessModes:/a\  storageClassName: skills-network-learner')
+fi
+sed "${storage_patch[@]}" -e "s|WEB_IMAGE|$prefix/web:$tag|" -e "s|API_IMAGE|$prefix/api:$tag|" \
     -e "s|SENTIMENT_IMAGE|$prefix/sentiment:$tag|" deploy/lab.yaml | kubectl apply -f -
 if ! kubectl rollout status deploy/bestcars --timeout=5m; then
   kubectl get pods -l app=bestcars
