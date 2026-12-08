@@ -23,4 +23,6 @@ For a separate deployment, set Django's `backend_url` and `sentiment_analyzer_ur
 
 In the lab terminal, clone this repository and run `bash scripts/deploy_lab.sh` from the checkout after its CI/CD run succeeds. It builds and pushes the images to the assigned IBM Container Registry namespace, deploys them with MongoDB, and saves application data on the lab storage class. For prebuilt images, set `IMAGE_PREFIX` and `IMAGE_TAG` before running the helper.
 
+If the lab reports that its storage class is missing, use `LAB_SESSION_STORAGE=1 bash scripts/deploy_lab.sh` for a session-only deployment. In this mode replacing the pod clears the lab accounts and reviews.
+
 Keep port forwarding running. In **Launch Application**, open port **8000** for Django, and port **5000** with the path `/analyze/Fantastic` for sentiment. The URL to submit for the Django deployment is the one that opens the dealership landing page.

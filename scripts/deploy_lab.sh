@@ -18,11 +18,20 @@ fi
 prefix=$IMAGE_PREFIX
 tag=$IMAGE_TAG
 storage_patch=()
+session_filter=(cat)
+if [[ "${LAB_SESSION_STORAGE:-0}" == 1 ]]; then
+  # Omit the PVC and use a pod-local volume in lab clusters without a provisioner.
+  session_filter=(awk '
+    !after_claim { if ($0 == "---") after_claim=1; next }
+    /^( *)persistentVolumeClaim: / {sub(/persistentVolumeClaim:.*/, "emptyDir: {}")}
+    { print }
+  ')
+fi
 if [[ -n "${SN_ICR_NAMESPACE:-}" ]]; then
   storage_patch=(-e '/^  accessModes:/a\  storageClassName: skills-network-learner')
 fi
 sed "${storage_patch[@]}" -e "s|WEB_IMAGE|$prefix/web:$tag|" -e "s|API_IMAGE|$prefix/api:$tag|" \
-    -e "s|SENTIMENT_IMAGE|$prefix/sentiment:$tag|" deploy/lab.yaml | kubectl apply -f -
+    -e "s|SENTIMENT_IMAGE|$prefix/sentiment:$tag|" deploy/lab.yaml | "${session_filter[@]}" | kubectl apply -f -
 if ! kubectl rollout status deploy/bestcars --timeout=5m; then
   kubectl get pods -l app=bestcars
   kubectl describe pods -l app=bestcars
