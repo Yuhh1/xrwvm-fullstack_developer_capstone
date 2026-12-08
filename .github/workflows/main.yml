@@ -1,4 +1,4 @@
-name: Capstone CI
+name: Capstone CI and CD
 on: [push, pull_request, workflow_dispatch]
 jobs:
   validate:
@@ -6,12 +6,17 @@ jobs:
     timeout-minutes: 20
     env:
       DEMO_USER: root
-      DEMO_PASSWORD: CapstoneDemo2026!
       BASE: http://127.0.0.1:8000
       backend_url: http://127.0.0.1:3030
       sentiment_analyzer_url: http://127.0.0.1:5050
       NO_PROXY: localhost,127.0.0.1
     steps:
+      - name: Create temporary test credentials
+        run: |
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          echo "DEMO_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "DJANGO_SUPERUSER_PASSWORD=$password" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -22,7 +27,8 @@ jobs:
       - name: Install Django and sentiment dependencies
         run: |
           pip install -r server/requirements.txt -r server/djangoapp/microservices/requirements.txt playwright
-          python -m nltk.downloader vader_lexicon
+          mkdir -p ~/nltk_data/sentiment
+          cp server/djangoapp/microservices/sentiment/vader_lexicon.zip ~/nltk_data/sentiment/
       - name: Validate Express source
         run: node --check server/database/app.js
       - name: Build React frontend
@@ -33,11 +39,9 @@ jobs:
           npm run build
       - name: Django system check, migrations and seed
         working-directory: server
-        env:
-          DJANGO_SUPERUSER_PASSWORD: CapstoneDemo2026!
         run: |
           python manage.py check
-          python manage.py makemigrations djangoapp
+          python manage.py makemigrations --check --dry-run
           python manage.py migrate
           python manage.py shell -c "from djangoapp.populate import initiate; initiate()"
           python manage.py createsuperuser --noinput --username root --email root@example.com
@@ -75,7 +79,7 @@ jobs:
         id: browser_evidence
         continue-on-error: true
         run: |
-          sudo apt-get update && sudo apt-get install -y openbox xvfb
+          sudo apt-get update && sudo apt-get install -y openbox xvfb xterm
           xvfb-run -a -s "-screen 0 1440x1000x24" bash -c 'openbox >/tmp/openbox.log 2>&1 & python scripts/capture_browser.py'
       - name: Collect backend diagnostics
         if: always()
@@ -93,3 +97,40 @@ jobs:
         with:
           name: capstone-evidence
           path: evidence/
+  deliver:
+    name: Deploy and test containers, then publish images
+    needs: validate
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure isolated deployment
+        run: |
+          secret=$(openssl rand -hex 32)
+          echo "::add-mask::$secret"
+          echo "DJANGO_SECRET_KEY=$secret" >> "$GITHUB_ENV"
+          echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - name: Deploy Django, Express, MongoDB and sentiment analyzer
+        run: docker compose up -d --build
+      - name: Verify deployed pages, static assets and APIs
+        run: |
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/ -o /tmp/home.html
+          grep -q 'id="root"' /tmp/home.html
+          curl -fsS http://127.0.0.1:8000/static/car_dealership.jpg -o /tmp/showroom.jpg
+          curl -fsS http://127.0.0.1:8000/djangoapp/get_dealers/Kansas | jq -e '.dealers | length > 0 and all(.state == "Kansas")'
+          curl -fsS http://127.0.0.1:8000/djangoapp/analyze/Fantastic | jq -e '.sentiment == "positive"'
+      - name: Publish tested images to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker compose push web api sentiment
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose logs

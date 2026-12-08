@@ -1,0 +1,33 @@
+services:
+  web:
+    image: ${IMAGE_PREFIX:-bestcars}/web:${IMAGE_TAG:-local}
+    build: ./server
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set a unique Django secret key}
+      backend_url: http://api:3030
+      sentiment_analyzer_url: http://sentiment:5000
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - django_data:/data
+    depends_on: [api, sentiment]
+  api:
+    image: ${IMAGE_PREFIX:-bestcars}/api:${IMAGE_TAG:-local}
+    build: ./server/database
+    environment:
+      MONGO_URL: mongodb://mongo:27017/
+    ports:
+      - "127.0.0.1:3030:3030"
+    depends_on: [mongo]
+  sentiment:
+    image: ${IMAGE_PREFIX:-bestcars}/sentiment:${IMAGE_TAG:-local}
+    build: ./server/djangoapp/microservices
+    ports:
+      - "127.0.0.1:5050:5000"
+  mongo:
+    image: mongo:7
+    volumes:
+      - mongo_data:/data/db
+volumes:
+  django_data:
+  mongo_data:

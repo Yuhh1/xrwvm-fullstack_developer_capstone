@@ -6,7 +6,7 @@ USER_NAME=${DEMO_USER:-root}
 : "${DEMO_PASSWORD:?Set DEMO_PASSWORD to your local demo password first}"
 JAR=$(mktemp); trap 'rm -f "$JAR"' EXIT
 payload=$(python -c 'import json,os; print(json.dumps({"userName":os.getenv("DEMO_USER","root"),"password":os.environ["DEMO_PASSWORD"]}))')
-{ echo "curl -c session.cookies -X POST $BASE/djangoapp/login -H 'Content-Type: application/json' -d '$payload'"; curl -fsS -c "$JAR" -H 'Content-Type: application/json' -d "$payload" "$BASE/djangoapp/login"; echo; } | tee evidence/loginuser
+{ echo "curl -c session.cookies -X POST $BASE/djangoapp/login -H 'Content-Type: application/json' -d '<credentials omitted>'"; curl -fsS -c "$JAR" -H 'Content-Type: application/json' -d "$payload" "$BASE/djangoapp/login"; echo; } | tee evidence/loginuser
 { echo "curl -b session.cookies $BASE/djangoapp/logout"; curl -fsS -b "$JAR" "$BASE/djangoapp/logout"; echo; } | tee evidence/logoutuser
 failures=0
 capture(){

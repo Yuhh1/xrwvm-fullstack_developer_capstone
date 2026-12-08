@@ -1,5 +1,20 @@
-# Best Cars Dealership — Full-stack Development Capstone
+# Best Cars Dealership — Full-Stack Dealer Reviews
 
-A demonstration car dealership review portal for a national US retailer. Customers browse and filter dealerships, register, log in, and submit reviews. Django and SQLite handle users and car models, React handles the UI, Express and MongoDB handle dealerships and reviews, and Flask/NLTK provides sentiment analysis.
+Customers can search US dealerships by state, sign up, log in, and post car reviews. Django stores accounts and car models in SQLite. React provides the user interface. Express and MongoDB store dealerships and reviews. A Flask service scores review sentiment with VADER.
 
-Run the local services using Docker Compose in `server/database` and Flask on port 5050, then build React and start Django on port 8000. Configure `backend_url` and `sentiment_analyzer_url` for cloud deployments. The sample staff and contacts are fictional.
+## Run the containerized project
+
+From the repository root, set a local Django secret and start the services.
+
+```sh
+export DJANGO_SECRET_KEY="$(openssl rand -hex 32)"
+docker compose up -d --build
+```
+
+Open http://localhost:8000/ for Django. Use http://localhost:3030/fetchDealers/Kansas for the Express endpoint and http://localhost:5050/analyze/Fantastic for the sentiment endpoint. Create a customer using **Register**. To create a Django administrator, run `docker compose exec web python manage.py createsuperuser`. Django and MongoDB use named volumes so data survives container restarts.
+
+## CI and container delivery
+
+GitHub Actions builds React, migrates and seeds Django, starts the real backend services, and exercises the UI with a visible Chromium browser. The `capstone-evidence` artifact contains screenshots from this isolated runner. A successful push to `main` then deploys the four services on a fresh runner, checks the Django pages and backend responses, and publishes the three tested application images to GitHub Container Registry with the commit SHA as the tag.
+
+For a separate deployment, set Django's `backend_url` and `sentiment_analyzer_url` to the actual service origins. Supply a unique `DJANGO_SECRET_KEY`, configure `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` for the public domain, and mount persistent storage at `/data` for Django and `/data/db` for MongoDB. The web container listens on port 8000 and the sentiment container on port 5000. Both accept a `PORT` override.
